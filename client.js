@@ -24,7 +24,10 @@ window.__ModuleLoader__.load({
     var h = React.createElement;
 
     var CONFIG_KEY = 'dsh-load-optimizer:cfg';
-    var DEFAULTS = { maxMessages: 120, minMessages: 50, minTurns: 2, lazyLoad: true };
+    // 说明：0.2.2-rc.5 的页大小下限由 turnWindow(minTurns=2) 决定，若 maxMessages 取 120
+    // 往往触发不到（与原生 500 等价、无收益）；实测取 60 才能在“尾部轮次巨大”的会话上真正减小
+    // 首屏体积（1289KB→774KB，约 -40%）。故默认 60，用户可在设置页调高。
+    var DEFAULTS = { maxMessages: 60, minMessages: 50, minTurns: 2, lazyLoad: true };
     var HOOK = Symbol.for('dsh.load-optimizer.hook');
     var RPC_PATH = '/dsh-load-optimizer/rpc';
 
