@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Session load optimizer",
+    "description": "Speeds up opening long sessions: smaller first-screen/turn-page history window, lazy loading on scroll, plus session audit, archive and empty-session cleanup. The old history chunk-skip patch and WebSocket compression are intentionally omitted because 0.2.2-rc.5 no longer persists streaming chunks and already enables permessage-deflate by default.",
+    "detail": "docs/DETAIL.md"
+  }
+}

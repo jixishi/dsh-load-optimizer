@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "会话加载优化",
+    "description": "加快打开长会话：调小首屏/翻页历史窗口、滚动到顶自动懒加载，并提供会话体检、旧/大会话归档与空会话清理。旧版“history 跳过 chunk”补丁与 WebSocket 压缩已按当前版本剔除——0.2.2-rc.5 不再持久化流式 chunk，且网关默认已开启 permessage-deflate。",
+    "detail": "docs/DETAIL.md"
+  }
+}

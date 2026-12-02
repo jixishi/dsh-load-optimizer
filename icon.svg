@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Session load optimizer">
+  <rect x="8" y="8" width="112" height="112" rx="24" fill="#4d6bfe"/>
+  <g fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M62 30a34 34 0 1 1-24 10"/>
+    <path d="M42 30l-6 12 13 4" fill="none"/>
+    <path d="M50 62h28"/>
+    <path d="M50 78h20"/>
+    <path d="M50 46h12"/>
+  </g>
+  <circle cx="84" cy="88" r="16" fill="#ffffff"/>
+  <path d="M84 80v9l6 4" fill="none" stroke="#4d6bfe" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

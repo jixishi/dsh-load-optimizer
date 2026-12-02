@@ -1,0 +1,6 @@
+# dsh-load-optimizer — 一个宿主条目：注册会话体检/归档/清理工具与设置页 RPC。
+# 浏览器半边由 package.json 的 dsh.client 声明自动发现（/plugins/dsh-load-optimizer/client.js），
+# 无需在 patch 里声明。
+- insert:
+    - id: load-optimizer
+      name: dsh-load-optimizer

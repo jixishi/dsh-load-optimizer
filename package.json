@@ -1,0 +1,44 @@
+{
+  "name": "dsh-load-optimizer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DSH 会话加载优化：首屏/翻页窗口调小 + 懒加载 + 会话体检/归档清理。合并 dsh-optimizer 与 dsh-session-load-tuner 的有效点，适配 0.2.2-rc.5。",
+  "type": "module",
+  "main": "./index.js",
+  "license": "MIT",
+  "author": "JiXieShi",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "performance",
+    "session",
+    "lazy-load"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "slots"
+      ]
+    }
+  }
+}
