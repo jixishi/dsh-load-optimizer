@@ -287,6 +287,9 @@ export function apply(ctx) {
   const loadOptions = {
     fastTurnOutline: env.DSH_LOAD_OPT_FASTFOLD !== '0',
     chunkedMaterialize: env.DSH_LOAD_OPT_CHUNKED !== '0',
+    lazy: env.DSH_LOAD_OPT_LAZY !== '0',
+    lazyMinEvents: env.DSH_LOAD_OPT_LAZY_MIN ? Number(env.DSH_LOAD_OPT_LAZY_MIN) : undefined,
+    lazyMaxBytes: env.DSH_LOAD_OPT_LAZY_MAX_MB ? Number(env.DSH_LOAD_OPT_LAZY_MAX_MB) * 1048576 : undefined,
   }
   // ---- 加载优化（fastTurnOutline 折叠加速 + 分片 materialize）----
   const loadOptimizer = installLoadOptimizations(ctx, loadOptions)

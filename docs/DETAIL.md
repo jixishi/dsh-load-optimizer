@@ -90,3 +90,15 @@ DSH 打开/切换长会话慢的主要成本在“一次载入多少历史事件
 ### 0.3.0 适配修复
 - `history-budget.js`：字节收缩二次调用透传 `signal`（否则 `throwIfAborted`）；下调 `maxMessages` 时同步收敛 `turnWindow.minMessages`（否则 bad-request）。
 - 装配方式：改为在 apply 时直接安装（若经 `ctx.inject` 延迟装配，fold 会在首个会话读取之后才生效，导致冷读仍走 O(n²)）。
+
+## v0.3.3 按需加载（lib/lazy-open.js）
+
+目标：在当前平台让 lubric 的 fast-open 按需加载可用，并修 `reading 'id'`。
+
+- 仅接管 `sessionData.open(id,{mode:'read'})`；写打开与所有异常都回退 `originalOpen`。
+- `stat = await sessionPersistence.stat(id)` 提供 `header/eventCount/sizeBytes/location`；`log = {header, inheritedEventCount, events: LazyEvents}`，header 直接来自 stat（不再由原生扁平 header 误解析），根除 `reading 'id'`。
+- `LazyEvents`：`length=eventCount`，下标/`slice`/迭代按窗口补读；窗口函数 `native.readWindow('jsonl',target,id,from,to)` 或 `native.sqliteReadWindow(...)`。
+- 特征检测：原生可加载、`readWindow` 存在、`stat` 字段合法、文件 ≤ `maxBytes`（默认 96MB）且事件 ≥ `minEvents`（默认 5000）才启用；否则/异常→回退。
+- 状态：`patches.lazyOpen = active|off|unavailable|inactive|error`。
+- 实测（压力集）：45MB 会话冷 1634ms/热 22ms；320MB 会话走阈值回退，冷 11522ms/热 104ms，记录 200，无 `reading 'id'`、无 OOM。
+- 已知边界：JSONL 原生 `read_window` 目前是“全量解压后切窗”，所以超大文件阈值必须回退；要支持 >96MB 需改用帧索引只解命中帧（后续）。
