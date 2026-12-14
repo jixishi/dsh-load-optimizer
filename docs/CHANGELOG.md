@@ -1,5 +1,10 @@
 # 版本记录
 
+## 0.3.6
+
+- 支持 SQLite 会话后端：原生 readWindowSqlite 读取 session_events 视图，codec 0/1 解析、冷归档回退。
+- 安装命令改为 dsh plugin --profile <profile> add dsh-load-optimizer。
+
 ## 0.3.5
 
 - 原生模块新增 `LineReader`（顺序流式解压 + simd-json 分批返回）、`readWindowIndexed`（从尾部向前只解命中帧）。
@@ -33,3 +38,5 @@
 - 合并 large-proj 的 fastTurnOutline、chunkedMaterialize、大会话预热。
 - 合并 perf-boost 的客户端渲染优化，并修复其 issue #2/#3/#4/#5。
 - 剔除 dsh-lubric 的 sessionPersistence/sessionData 接管。
+
+

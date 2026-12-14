@@ -12,6 +12,7 @@ DSH 会话加载优化插件：**按需加载超大会话**、**加速 turnOutli
 - **按需加载**：只读打开会话时，首屏只预读末尾 200 条事件，其余按需读取。
 - **帧内窗口读取**：从 zstd 尾部向前只解压覆盖目标窗口的帧。
 - **顺序流式读取**：一次性解压、分批返回，避免重复解压；事件缓存有界（默认 2 万条）。
+- **SQLite 会话后端**：识别 `.segments/sessions.sqlite`，按 `session_events` 视图读窗口；codec 0/1 由原生解析，冷归档（codec 254）自动回退核心读。
 - **turnOutline 折叠加速**：把冷读时的 O(n²) 数组复制折叠改为 O(n)。
 - **分片 materialize**：fork/seed 首次落盘按事件分块为多帧 zstd，避免超大单串。
 - **大会话预热**：启动 15 秒后把最近的大会话文件分段读入系统文件缓存（只读，跟随 `DSH_HOME`）。
@@ -33,31 +34,43 @@ DSH 会话加载优化插件：**按需加载超大会话**、**加速 turnOutli
 |---|---|
 | DSH | 0.3.0-rc.1（实测）；其它版本未验证 |
 | 平台 | 按需加载原生模块为 **Windows x64**；其它平台会自动回退核心全量读 |
+| 会话存储 | JSONL（默认）与 SQLite 后端均支持；SQLite 冷归档事件回退核心读 |
 | 内存 | ≤320MB 会话默认堆可用；**>400MB 建议 8GB 堆**（`--max-old-space-size=8192`） |
-| dsh-lubric | **不建议同装**：其 takeover 在默认 JSONL 下会导致所有会话 `reading 'id'`（实测） |
+| dsh-lubric | **不建议同装**：其 takeover 会接管持久化；最新版 JSONL 走全量读（非懒加载），大会话可能慢/OOM |
 | dsh-large-proj-perf / dsh-perf-boost | 能力重叠；本插件已包含相应优化，避免重复加载 |
 
 ## 安装
 
-在使用的 profile（如 `profiles/web/package.json`）中加入依赖与 bundle：
+前置：DSH 0.3.0-rc.1；Windows x64（按需加载原生模块）。
 
-```json
-{
-  "dependencies": {
-    "dsh-load-optimizer": "file:W:/path/to/dsh-load-optimizer"
-  },
-  "dsh": {
-    "profile": {
-      "bundles": [
-        "...",
-        "dsh-load-optimizer"
-      ]
-    }
-  }
-}
+### 指令安装（推荐）
+
+在可执行 `dsh` 的终端运行：
+
+```bash
+dsh plugin --profile <profile> add dsh-load-optimizer
 ```
 
-然后重启 dsh web。插件目录需保留 `native/dsh_lazy_native.node`（Windows x64 原生模块），缺失时自动回退、功能仍可用但加载会变慢。
+- `<profile>` 换成目标 profile（如 `web`、`desktop`）；profile 不存在时会自动初始化。
+- 命令会安装依赖，并**自动把 `dsh-load-optimizer` 加入该 profile 的 `dsh.profile.bundles`**。
+- 升级：对同一 profile 再次执行该命令。
+
+安装后重启对应 profile：
+
+```bash
+dsh web
+```
+
+桌面应用安装到 `desktop` profile 时，把上面的 `web` 换成 `desktop`，然后重启应用。
+
+### 其它安装方式
+
+- 界面：**插件 → 添加插件**，选择本插件目录。
+- Agent：`plugin_manager` 的 `install_bundle`，`target` 传插件绝对目录。
+
+### 安装后检查
+
+插件目录需保留 `native/dsh_lazy_native.node`（Windows x64 原生模块）。缺失时自动回退核心全量读，功能仍可用但加载会变慢。
 
 验证：
 
@@ -108,7 +121,7 @@ curl -X POST "http://127.0.0.1:<port>/dsh-load-optimizer/rpc" \
 
 | 现象 | 处理 |
 |---|---|
-| `reading 'id'` | 多为安装了 dsh-lubric（其 JSONL fast-open 损坏）；停用 lubric。本插件不会走该路径 |
+| `reading 'id'` | 旧版 dsh-lubric 在 JSONL 下会触发（最新 main 已修）；停用 lubric。本插件不会走该路径 |
 | 打开大会话 OOM | 用 `--max-old-space-size=8192` 启动；>400MB 会话建议 8GB 堆 |
 | 按需加载未生效 | 查看 `patches.lazyOpen`；确认 `native/dsh_lazy_native.node` 存在且为 Windows x64；`DSH_LOAD_OPT_LAZY=0` 时不启用 |
 | 归档后想恢复 | 把 `sessions-archive` 下的会话目录移回原工作区目录 |

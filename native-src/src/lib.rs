@@ -272,3 +272,59 @@ impl LineReader {
   }
 }
 
+
+use rusqlite::{Connection, OpenFlags, types::ValueRef};
+
+/// 读取 SQLite 会话后端的事件窗口（schema v3：session_events 视图）。
+/// codec 0=JSON 文本，1=zstd 压缩 JSON，254=冷归档（不支持，返回错误由调用方回退）。
+#[napi]
+pub fn read_window_sqlite(db_path: String, session_id: String, from: u32, count: u32) -> Result<Value> {
+  let conn = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    .map_err(|e| Error::from_reason(format!("open sqlite: {e}")))?;
+  let mut stmt = conn.prepare(
+    "SELECT seq, type, time, surface_op, source_seqs, ignorable, codec, data \
+     FROM session_events WHERE session_id = ?1 AND seq >= ?2 AND seq < ?3 ORDER BY seq",
+  ).map_err(|e| Error::from_reason(format!("prepare: {e}")))?;
+  let mut rows = stmt.query(rusqlite::params![session_id, from as i64, (from as i64) + (count as i64)])
+    .map_err(|e| Error::from_reason(format!("query: {e}")))?;
+  let mut out: Vec<Value> = Vec::with_capacity(count as usize);
+  while let Some(row) = rows.next().map_err(|e| Error::from_reason(format!("row: {e}")))? {
+    let seq: i64 = row.get(0).map_err(|e| Error::from_reason(format!("seq: {e}")))?;
+    let typ: String = row.get(1).map_err(|e| Error::from_reason(format!("type: {e}")))?;
+    let time: i64 = row.get(2).map_err(|e| Error::from_reason(format!("time: {e}")))?;
+    let surface: Option<String> = row.get(3).map_err(|e| Error::from_reason(format!("surface: {e}")))?;
+    let sources: Option<String> = row.get(4).map_err(|e| Error::from_reason(format!("sources: {e}")))?;
+    let ignorable: Option<i64> = row.get(5).map_err(|e| Error::from_reason(format!("ignorable: {e}")))?;
+    let codec: i64 = row.get(6).map_err(|e| Error::from_reason(format!("codec: {e}")))?;
+    if codec == 254 { return Err(Error::from_reason("cold archive event not supported")); }
+    let data_ref = row.get_ref(7).map_err(|e| Error::from_reason(format!("data: {e}")))?;
+    let text: String = match data_ref {
+      ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
+      ValueRef::Blob(b) => {
+        let plain = zstd::stream::decode_all(b).map_err(|e| Error::from_reason(format!("zstd: {e}")))?;
+        String::from_utf8(plain).map_err(|e| Error::from_reason(format!("utf8: {e}")))?
+      }
+      _ => return Err(Error::from_reason("unsupported data type")),
+    };
+    let mut buf = text.into_bytes();
+    let data_val: Value = simd_json::serde::from_slice(&mut buf)
+      .map_err(|e| Error::from_reason(format!("data json: {e}")))?;
+    let mut obj = serde_json::Map::new();
+    obj.insert("type".into(), Value::String(typ));
+    obj.insert("seq".into(), Value::from(seq));
+    obj.insert("time".into(), Value::from(time));
+    if let Some(s) = surface {
+      let v = if s.starts_with('{') { let mut b = s.into_bytes(); simd_json::serde::from_slice(&mut b).map_err(|e| Error::from_reason(format!("surface json: {e}")))? } else { Value::String(s) };
+      obj.insert("surfaceOp".into(), v);
+    }
+    if let Some(s) = sources {
+      let mut b = s.into_bytes();
+      let v: Value = simd_json::serde::from_slice(&mut b).map_err(|e| Error::from_reason(format!("sources json: {e}")))?;
+      obj.insert("sourceEventSeqs".into(), v);
+    }
+    if ignorable == Some(1) { obj.insert("ignorable".into(), Value::Bool(true)); }
+    obj.insert("data".into(), data_val);
+    out.push(Value::Object(obj));
+  }
+  Ok(Value::Array(out))
+}

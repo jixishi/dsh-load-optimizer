@@ -125,3 +125,11 @@ DSH 打开/切换长会话慢的主要成本在“一次载入多少历史事件
 - lubric 0.1.0 fast-open 仅 SQLite（L147/344/369），JSONL 不可用，无法作为同集对比基准。
 
 隔离实测（仅 base+web-app+lubric）：800MB/320MB/3.8MB 全部 43–136ms 失败 `reading 'id'`；lubric fast-open 在 JSONL 下不可用。
+
+## SQLite 会话后端（0.3.6）
+
+- DSH SQLite 持久化把库放在 `<root>/.segments/sessions.sqlite`，schema v3。
+- 插件按 `session_events` 视图读取窗口：`SELECT seq,type,time,surface_op,source_seqs,ignorable,codec,data ... WHERE session_id=? AND seq>=? AND seq<?`。
+- 原生还原事件：`data` 的 codec 0 为 JSON 文本、1 为 zstd 压缩 JSON；`surface_op`/`source_seqs` 还原为 `surfaceOp`/`sourceEventSeqs`，`ignorable=1` 还原为 `ignorable:true`。
+- codec 254（冷归档）或库路径无法定位时返回错误，由插件回退核心读；不影响会话打开。
+- 原生函数：`readWindowSqlite(dbPath, sessionId, from, count)`（rusqlite，bundled SQLite）。

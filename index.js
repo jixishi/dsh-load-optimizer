@@ -24,7 +24,7 @@ export const name = 'dsh-load-optimizer'
 export const inject = ['tools', 'webServer']
 
 // ---------------------------------------------------------------------------
-// 路径：优先 DSH_HOME（当前版本为 W:\DSH\HOME 之类），否则退回 ~/.dsh
+// 路径：优先 DSH_HOME，否则退回 ~/.dsh
 // ---------------------------------------------------------------------------
 
 function dshHome() {
