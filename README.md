@@ -71,3 +71,14 @@ DSH 会话加载优化插件。合并自两个参考插件中「在 0.2.2-rc.5 �
 以上均可用环境变量 `DSH_PERF_*`（如 `DSH_PERF_MEMORY_BUDGET_BYTES=0` 关闭内存预算、`DSH_PERF_RENDER_TIMING=1`、`DSH_PERF_MAX_INITIAL_MESSAGES`、`DSH_PERF_MAX_PAGE_BYTES`）或宿主 settings 调整。
 
 **0.3.0 适配修复**：`historyBudget` 原实现在 0.3.0 上二次分页漏传 `signal`（触发 `throwIfAborted`）且会把 `maxMessages` 降到 `minMessages` 之下（bad-request）——已修正为透传 `signal` 并同步收敛 `turnWindow.minMessages`。
+
+## v0.3.3 按需加载（特征检测 + 回退）
+
+把 dsh-lubric 的 fast-open「按需加载」思路在当前平台（Windows / 0.3.0-rc.1 / 默认 JSONL）跑通，并修掉此前 `reading 'id'` 根因：
+
+- 只增强 `sessionData.open` 的**只读**路径：首屏预读末尾窗口，事件按需读窗口；写路径及其它情况原样走核心。
+- **header / eventCount / location 取自核心 `sessionPersistence.stat()`**——lubric 的 backend 把原生 JSONL 的扁平 header 误当 `{header,...}` 解析，导致 header 为 undefined → `reading 'id'`；本实现不再走该路径。
+- 窗口读取走后端无关的原生 `readWindow(backend,target,id,from,to)`：JSONL 的事件下标已在原生侧剔除 header；SQLite 走 `sqliteReadWindow`。原生模块随插件提供（`native/lubric_native.node`，来自 dsh-lubric，MIT）。
+- **特征检测 + 回退**：原生缺失、后端不支持、`stat` 形状异常、文件超过阈值（默认 96MB；JSONL 原生窗口会全量解压，过大易 OOM）→ 回退核心全量读；异常只降级一次并锁定，绝不返回残缺 log。
+- 实测：45MB 会话冷读 1634ms/热 22ms（全量 2469–3036ms/389–530ms）；320MB 会话按阈值回退，冷 11522ms/热 104ms，记录正确、无 `reading 'id'`、无 OOM。
+- 开关：`DSH_LOAD_OPT_LAZY=0` 关闭；`DSH_LOAD_OPT_LAZY_MAX_MB` 调阈值；状态见 `load-optimizer/status` 的 `patches.lazyOpen`。
