@@ -289,7 +289,7 @@ export function apply(ctx) {
     chunkedMaterialize: env.DSH_LOAD_OPT_CHUNKED !== '0',
     lazy: env.DSH_LOAD_OPT_LAZY !== '0',
     lazyMinEvents: env.DSH_LOAD_OPT_LAZY_MIN ? Number(env.DSH_LOAD_OPT_LAZY_MIN) : undefined,
-    lazyMaxBytes: env.DSH_LOAD_OPT_LAZY_MAX_MB ? Number(env.DSH_LOAD_OPT_LAZY_MAX_MB) * 1048576 : undefined,
+    lazyMaxEvents: env.DSH_LOAD_OPT_LAZY_MAX_EVENTS ? Number(env.DSH_LOAD_OPT_LAZY_MAX_EVENTS) : undefined,
   }
   // ---- 加载优化（fastTurnOutline 折叠加速 + 分片 materialize）----
   const loadOptimizer = installLoadOptimizations(ctx, loadOptions)
@@ -460,3 +460,4 @@ export function apply(ctx) {
     }))
   }
 }
+

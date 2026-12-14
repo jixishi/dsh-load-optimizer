@@ -1,0 +1,2 @@
+[build]
+rustflags = ["-C", "linker=rust-lld", "-C", "link-self-contained=yes", "-L", "native=D:/rust/native/lib"]

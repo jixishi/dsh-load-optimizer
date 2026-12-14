@@ -102,3 +102,15 @@ DSH 打开/切换长会话慢的主要成本在“一次载入多少历史事件
 - 状态：`patches.lazyOpen = active|off|unavailable|inactive|error`。
 - 实测（压力集）：45MB 会话冷 1634ms/热 22ms；320MB 会话走阈值回退，冷 11522ms/热 104ms，记录 200，无 `reading 'id'`、无 OOM。
 - 已知边界：JSONL 原生 `read_window` 目前是“全量解压后切窗”，所以超大文件阈值必须回退；要支持 >96MB 需改用帧索引只解命中帧（后续）。
+
+## v0.3.4 自研 Rust 原生模块（替代 Node 内置 zstd/JSON.parse）
+
+- 源码：`native-src/`（Cargo crate，Node-API）；产物：`native/dsh_lazy_native.node`（约 3.5MB）。
+- 依赖：`zstd`（libzstd C）、`simd-json`（Rust SIMD）、`napi`/`napi-derive`；不使用 Node 的 `zlib.zstd*` 或 `JSON.parse`。
+- 接口：
+  - `readWindow(path, from, count)`：逐行流式解压，只 simd-json 解析 [from,from+count) 的事件；
+  - `readTail(path, count)`：扫描 zstd 帧边界（不整解压），从末尾帧往前解压，返回尾部 count 条事件。
+- 插件侧 `lib/lazy-open.js`：首屏用 `readTail` 预读末尾 200 条；其它窗口用 `readWindow`；事件数组为 `LazyEvents` 代理。
+- 回退：原生缺失 / 非 JSONL / `stat` 异常 / 事件数 > `DSH_LOAD_OPT_LAZY_MAX_EVENTS`（默认 200000）/ 任意异常 → 核心全量 `open`。
+- 实测：320MB 会话 `readTail` 取尾 200 条 1042ms；45MB 会话懒加载冷 1643ms/热 39ms；320MB 超阈值回退冷 10234ms/热 21ms（无崩溃）。
+- 构建：`native-src/README.md` 与 `native-src/build.ps1`（Rust 1.100.1 GNU + w64devkit + rust-lld self-contained）。

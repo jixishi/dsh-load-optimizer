@@ -78,7 +78,26 @@ DSH 会话加载优化插件。合并自两个参考插件中「在 0.2.2-rc.5 �
 
 - 只增强 `sessionData.open` 的**只读**路径：首屏预读末尾窗口，事件按需读窗口；写路径及其它情况原样走核心。
 - **header / eventCount / location 取自核心 `sessionPersistence.stat()`**——lubric 的 backend 把原生 JSONL 的扁平 header 误当 `{header,...}` 解析，导致 header 为 undefined → `reading 'id'`；本实现不再走该路径。
-- 窗口读取走后端无关的原生 `readWindow(backend,target,id,from,to)`：JSONL 的事件下标已在原生侧剔除 header；SQLite 走 `sqliteReadWindow`。原生模块随插件提供（`native/lubric_native.node`，来自 dsh-lubric，MIT）。
+- 窗口读取走后端无关的原生 `readWindow(backend,target,id,from,to)`：JSONL 的事件下标已在原生侧剔除 header；SQLite 走 `sqliteReadWindow`。原生模块由本插件自建（Rust + libzstd + simd-json，`native/dsh_lazy_native.node`；源码与构建脚本在 `native-src/`），**不使用 Node 内置 zstd，也不在 JS 侧 `JSON.parse`**。
 - **特征检测 + 回退**：原生缺失、后端不支持、`stat` 形状异常、文件超过阈值（默认 96MB；JSONL 原生窗口会全量解压，过大易 OOM）→ 回退核心全量读；异常只降级一次并锁定，绝不返回残缺 log。
 - 实测：45MB 会话冷读 1634ms/热 22ms（全量 2469–3036ms/389–530ms）；320MB 会话按阈值回退，冷 11522ms/热 104ms，记录正确、无 `reading 'id'`、无 OOM。
 - 开关：`DSH_LOAD_OPT_LAZY=0` 关闭；`DSH_LOAD_OPT_LAZY_MAX_MB` 调阈值；状态见 `load-optimizer/status` 的 `patches.lazyOpen`。
+
+## v0.3.4 原生按需加载（Rust + libzstd + simd-json）
+
+把最耗时的两步从 Node 内置移到自研 Rust 原生模块（Node-API）：
+
+- **zstd 多帧解压**：zstd crate（libzstd C，多线程构建）。
+- **JSON 解析**：simd-json（Rust SIMD），原生直接返回 JS 对象数组；JS 侧不再调用 `JSON.parse`。
+- **首屏只解尾部帧**：`readTail(path,count)` 先扫描 zstd 帧边界，再从最后一帧往前解压，只取末尾窗口——不再整文件解压。
+- **特征检测 + 回退**：原生缺失、非 JSONL、`stat` 形状异常、事件数超过阈值（默认 20 万事件）或任意异常 → 回退核心全量读；绝不返回残缺 log。
+
+实测（压力集，fold 开、memoryBudget 关）：
+
+| 会话 | 路径 | 冷读 | 热读 |
+|---|---|---|---|
+| 45MB（<20 万事件） | 原生懒加载（readTail） | 1643ms | 39ms |
+| 320MB（>20 万事件） | 阈值回退核心全量 | 10234ms | 21ms |
+| 320MB（原生 `readTail` 单独基准） | 只解尾部帧 | **1042ms**（取尾部 200 条） | — |
+
+> 320MB 全量懒加载仍会触发上游对事件的全量迭代/缓存，故阈值回退；如需支持更大会话，应配合帧索引与上游迭代规避（后续）。
