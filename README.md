@@ -122,3 +122,5 @@ DSH 会话加载优化插件。合并自两个参考插件中「在 0.2.2-rc.5 �
 **默认堆限制**：700M+ 会话在 4GB 堆下仍会在 open 内 OOM（上游会把事件读入 JS），需 `--max-old-space-size=8192`。
 
 **与 lubric 对比**：lubric 0.1.0 的 fast-open 仍只用 `sqliteReadWindow`（`lib/fast-open.js:147/344/369`），默认 JSONL 后端下无法加载这些大会话（实测 `gateway/internal: Cannot read properties of undefined (reading 'id')`）。因此在同一 JSONL 压力集上不存在可比的 lubric 加载速度；本插件可正常打开（需上述堆条件）。
+
+**lubric 隔离实测**：profile 只保留 `dsh-base + dsh-web-app + dsh-lubric`（无任何其他第三方插件），800MB / 320MB / 3.8MB 会话**全部**在 43–136ms 内返回 `gateway/internal: Cannot read properties of undefined (reading 'id')`；即 lubric 0.1.0 的 takeover 在 JSONL 下对所有会话建档失败，不存在可比的加载速度。

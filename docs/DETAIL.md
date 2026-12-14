@@ -123,3 +123,5 @@ DSH 打开/切换长会话慢的主要成本在“一次载入多少历史事件
 - 缓存有界 2 万条；顺序遍历不缓存全量事件。
 - 实测：45MB 默认堆 1643/20ms；320MB 默认堆 10602/512ms；800MB 8GB 堆 45147/144ms；800MB 默认堆 OOM（上游物化）。
 - lubric 0.1.0 fast-open 仅 SQLite（L147/344/369），JSONL 不可用，无法作为同集对比基准。
+
+隔离实测（仅 base+web-app+lubric）：800MB/320MB/3.8MB 全部 43–136ms 失败 `reading 'id'`；lubric fast-open 在 JSONL 下不可用。
