@@ -114,3 +114,12 @@ DSH 打开/切换长会话慢的主要成本在“一次载入多少历史事件
 - 回退：原生缺失 / 非 JSONL / `stat` 异常 / 事件数 > `DSH_LOAD_OPT_LAZY_MAX_EVENTS`（默认 200000）/ 任意异常 → 核心全量 `open`。
 - 实测：320MB 会话 `readTail` 取尾 200 条 1042ms；45MB 会话懒加载冷 1643ms/热 39ms；320MB 超阈值回退冷 10234ms/热 21ms（无崩溃）。
 - 构建：`native-src/README.md` 与 `native-src/build.ps1`（Rust 1.100.1 GNU + w64devkit + rust-lld self-contained）。
+
+## v0.3.5 原生实现现状（以此为准）
+
+- `readTail(path,count)`：扫帧边界，只解尾部帧。
+- `readWindowIndexed(path,from,total,count)`：从尾部向前解压，直到覆盖 `from`；仅解命中帧。
+- `LineReader(path).nextBatch(n)`：顺序流式解压+simd-json 解析，分批返回；JS 侧迭代走它。
+- 缓存有界 2 万条；顺序遍历不缓存全量事件。
+- 实测：45MB 默认堆 1643/20ms；320MB 默认堆 10602/512ms；800MB 8GB 堆 45147/144ms；800MB 默认堆 OOM（上游物化）。
+- lubric 0.1.0 fast-open 仅 SQLite（L147/344/369），JSONL 不可用，无法作为同集对比基准。

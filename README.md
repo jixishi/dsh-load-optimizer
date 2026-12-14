@@ -101,3 +101,24 @@ DSH 会话加载优化插件。合并自两个参考插件中「在 0.2.2-rc.5 �
 | 320MB（原生 `readTail` 单独基准） | 只解尾部帧 | **1042ms**（取尾部 200 条） | — |
 
 > 320MB 全量懒加载仍会触发上游对事件的全量迭代/缓存，故阈值回退；如需支持更大会话，应配合帧索引与上游迭代规避（后续）。
+
+## v0.3.5 当前实现与实测（以此节为准，取代上文旧阈值）
+
+- 原生模块（`native/dsh_lazy_native.node`，Rust）：`readTail` 只解尾部帧；`readWindowIndexed` 从尾部向前解压到所需位置；`LineReader` 顺序流式读取（一次解压、分批返回，避免窗口反复解压）。
+- 事件缓存有界（默认 2 万条），顺序遍历不常驻全部事件；header/eventCount 取核心 `stat()`（修 `reading 'id'`）。
+- JS 侧不使用 Node 内置 zstd / `JSON.parse`；原生缺失或异常回退核心全量读。
+
+实测（压力集，fold 开、memoryBudget 关）：
+| 会话 | 堆 | 冷读 | 热读 |
+|---|---|---|---|
+| 45MB | 默认 4GB | 1643ms | 20–39ms |
+| 320MB | 默认 4GB | 10602ms | 512ms |
+| 320MB | 8GB | 11659ms | 512ms |
+| 800MB | 8GB | 45147ms | 144ms |
+| 800MB | 默认 4GB | OOM（打开阶段，上游物化） | — |
+
+原生窗口基准（320MB，`readWindowIndexed`）：近尾部 360ms、回退 1 万事件 456ms、回退 10 万事件 994ms、从头 3.8s（`readTail` 尾部 200 条 1042ms）。
+
+**默认堆限制**：700M+ 会话在 4GB 堆下仍会在 open 内 OOM（上游会把事件读入 JS），需 `--max-old-space-size=8192`。
+
+**与 lubric 对比**：lubric 0.1.0 的 fast-open 仍只用 `sqliteReadWindow`（`lib/fast-open.js:147/344/369`），默认 JSONL 后端下无法加载这些大会话（实测 `gateway/internal: Cannot read properties of undefined (reading 'id')`）。因此在同一 JSONL 压力集上不存在可比的 lubric 加载速度；本插件可正常打开（需上述堆条件）。
