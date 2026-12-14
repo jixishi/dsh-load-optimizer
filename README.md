@@ -62,7 +62,7 @@ DSH 会话加载优化插件。合并自两个参考插件中「在 0.2.2-rc.5 �
 |---|---|---|
 | fastTurnOutline 折叠加速 | 开 | 冷读 O(n²)→O(n)，实测 30k turn 会话 2351ms→约 1275–1548ms（约 1.6–1.8×） |
 | chunkedMaterialize 分片落盘 | 开 | 多帧 zstd，消除超大单串 |
-| memoryBudget 事件缓存字节预算 | 开（512MiB） | 给按条数限容的缓存补字节维度；`load-optimizer/status` 可见 cachedEvents/estimatedBytes |
+| memoryBudget 事件缓存字节预算 | 关（0，按需开启） | 给按条数限容的缓存补字节维度；**压力测试显示在 200 万事件会话上逐事件估算开销过大、易 OOM，故默认关**，需要时设 `DSH_PERF_MEMORY_BUDGET_BYTES=536870912` |
 | renderTiming 渲染/发送计时 | 关 | 诊断用；开启后 `render.pages` 计数 |
 | historyBudget 首屏/单页预算 | 关 | 只改请求 `maxMessages`（并同步收敛 `turnWindow.minMessages`）；单页字节超限按比例下调 |
 | backfill 冷会话补行 | 关 | 启动后补跑投影缓存（重活，默认关） |
