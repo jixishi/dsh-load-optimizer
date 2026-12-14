@@ -58,3 +58,35 @@ DSH 打开/切换长会话慢的主要成本在“一次载入多少历史事件
 ### 实测（独立复刻环境：全部当前插件 + 全部会话副本）
 - 启动后 `GET /dsh-load-optimizer/rpc {method:"load-optimizer/status"}` → `load.fastTurnOutline=active`、`load.chunkedMaterialize=active`。
 - 12MB/11MB 大会话 `POST /api/session/page`：冷读约 0.9s、热读约 56–60ms，均成功、无报错。
+
+## v0.3.1 追加移植（非退役项全覆盖）与超大会话实测
+
+移植模块（均来自 dsh-large-proj-perf，MIT）：`constants` `config` `context` `stats` `runtime` `dsh-root` `yield` `event-bytes` `cache-identity` `ws-timing` `memory-budget` `history-budget` `render-timing` `backfill`；统一由 `lib/load.js` 装配。
+
+### 逐项状态（0.3.0-rc.1，实测 `load-optimizer/status`）
+| 优化 | 默认 | 实测状态 |
+|---|---|---|
+| fastTurnOutline | 开 | active |
+| chunkedMaterialize | 开 | active |
+| memoryBudget | 开 512MiB | active（cachedEvents/estimatedBytes 有值，如 3640 事件≈22.6MB） |
+| renderTiming | 关 | 开启后 active，`render.pages` 计数（实测 11） |
+| historyBudget | 关 | 开启后 active；m60 页字节 1.73MB→1.35MB（≤1.5MB 上限） |
+| backfill | 关 | 已移植，默认不跑（重活） |
+| heap 告警 | 常开 | 启动日志打印 heap 上限 |
+| zeroCopyFork / coldWriteBack | — | 0.3 已原生，不移植 |
+
+### 超大会话（按 large-proj 规范用 tools/runtime-probe/make-session-cli.mjs 生成，已适配 0.3.0 的 `buildSessionHeader`+`adoptSessionEvent`）
+| id | 规模 | 文件 |
+|---|---|---|
+| session-probe-long | 240000 事件 / 30000 turn | 18.08MB |
+| session-probe-mid | 80000 事件 / 10000 turn | 6.04MB |
+| session-probe-heavy | 300 turn / 620 tool 调用 | 4.18MB |
+| session-probe-md | 300 turn（markdown） | 0.02MB |
+
+### fastTurnOutline A/B（同环境，冷读首次）
+- session-probe-long（30k turn）：fold 关 2351ms → 开 1275–1548ms（约 1.6–1.8×；单次 381ms 属磁盘缓存偶然，按多档给区间）。
+- session-probe-mid（10k turn）：fold 关 899ms → 开约 399–461ms。
+
+### 0.3.0 适配修复
+- `history-budget.js`：字节收缩二次调用透传 `signal`（否则 `throwIfAborted`）；下调 `maxMessages` 时同步收敛 `turnWindow.minMessages`（否则 bad-request）。
+- 装配方式：改为在 apply 时直接安装（若经 `ctx.inject` 延迟装配，fold 会在首个会话读取之后才生效，导致冷读仍走 O(n²)）。

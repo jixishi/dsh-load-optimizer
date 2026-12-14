@@ -1,6 +1,6 @@
 {
   "name": "dsh-load-optimizer",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "DSH 会话加载优化：首屏/翻页窗口调小 + 懒加载 + 会话体检/归档清理。合并 dsh-optimizer 与 dsh-session-load-tuner 的有效点，适配 0.2.2-rc.5。",
   "type": "module",
@@ -43,3 +43,4 @@
     }
   }
 }
+

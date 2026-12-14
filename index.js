@@ -283,8 +283,13 @@ function startWarmup(ctx) {
 // ---------------------------------------------------------------------------
 
 export function apply(ctx) {
+  const env = (typeof globalThis !== 'undefined' && globalThis.process && globalThis.process.env) ? globalThis.process.env : {}
+  const loadOptions = {
+    fastTurnOutline: env.DSH_LOAD_OPT_FASTFOLD !== '0',
+    chunkedMaterialize: env.DSH_LOAD_OPT_CHUNKED !== '0',
+  }
   // ---- 加载优化（fastTurnOutline 折叠加速 + 分片 materialize）----
-  const loadOptimizer = installLoadOptimizations(ctx)
+  const loadOptimizer = installLoadOptimizations(ctx, loadOptions)
   ctx?.effect?.(() => () => loadOptimizer.dispose())
   // ---- 大会话预热（只读）----
   const warmup = startWarmup(ctx)

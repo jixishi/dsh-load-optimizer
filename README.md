@@ -53,3 +53,21 @@ DSH 会话加载优化插件。合并自两个参考插件中「在 0.2.2-rc.5 �
 - **已剔除**：dsh-lubric 的 `sessionPersistence`/`sessionData` 接管——在 0.3.0-rc.1 + 默认 JSONL 后端下其 `stat/header` 形状错位，会导致大会话历史加载失败（实测 `reading 'id'`）。
 
 加载补丁均带源码签名校验与失败回退；不修改 dsh 源码、不改磁盘格式。代码来源（MIT）：`dsh-large-proj-perf`、`dsh-perf-boost`，归属见 `docs/DETAIL.md`。
+
+## v0.3.1 扩展：其余非退役优化全部合入
+
+除 0.3.0-rc.1 已原生吸收的两项（`zeroCopyFork`、`coldWriteBack`，不再移植）外，large-proj 其余优化均已合入并实测：
+
+| 优化 | 默认 | 说明 |
+|---|---|---|
+| fastTurnOutline 折叠加速 | 开 | 冷读 O(n²)→O(n)，实测 30k turn 会话 2351ms→约 1275–1548ms（约 1.6–1.8×） |
+| chunkedMaterialize 分片落盘 | 开 | 多帧 zstd，消除超大单串 |
+| memoryBudget 事件缓存字节预算 | 开（512MiB） | 给按条数限容的缓存补字节维度；`load-optimizer/status` 可见 cachedEvents/estimatedBytes |
+| renderTiming 渲染/发送计时 | 关 | 诊断用；开启后 `render.pages` 计数 |
+| historyBudget 首屏/单页预算 | 关 | 只改请求 `maxMessages`（并同步收敛 `turnWindow.minMessages`）；单页字节超限按比例下调 |
+| backfill 冷会话补行 | 关 | 启动后补跑投影缓存（重活，默认关） |
+| heap 上限告警 | 常开 | 启动期检查 V8 heap 上限 |
+
+以上均可用环境变量 `DSH_PERF_*`（如 `DSH_PERF_MEMORY_BUDGET_BYTES=0` 关闭内存预算、`DSH_PERF_RENDER_TIMING=1`、`DSH_PERF_MAX_INITIAL_MESSAGES`、`DSH_PERF_MAX_PAGE_BYTES`）或宿主 settings 调整。
+
+**0.3.0 适配修复**：`historyBudget` 原实现在 0.3.0 上二次分页漏传 `signal`（触发 `throwIfAborted`）且会把 `maxMessages` 降到 `minMessages` 之下（bad-request）——已修正为透传 `signal` 并同步收敛 `turnWindow.minMessages`。
