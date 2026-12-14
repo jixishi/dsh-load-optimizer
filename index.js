@@ -14,10 +14,11 @@
  * 依赖：仅 Node 内置模块。工具与路由用纯对象注册，避免在 Desktop（app.asar 打包）下解析
  * @deepseek-ai/* 的困难。
  */
-import { readdir, stat, mkdir, rename } from 'node:fs/promises'
+import { readdir, stat, mkdir, rename, open } from 'node:fs/promises'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
+import { installLoadOptimizations } from './lib/load.js'
 
 export const name = 'dsh-load-optimizer'
 export const inject = ['tools', 'webServer']
@@ -213,10 +214,80 @@ function textTool(nameKey, descKey, parameters, execute) {
 }
 
 // ---------------------------------------------------------------------------
+// 大会话预热（perf-boost 思路，但修正为跟随 DSH_HOME，只读、可中断）
+// ---------------------------------------------------------------------------
+
+async function warmFile(path, sizeBytes, budget) {
+  let handle
+  try {
+    handle = await open(path, 'r')
+  } catch {
+    return 0
+  }
+  const buf = Buffer.allocUnsafe(4 * 1024 * 1024)
+  let read = 0
+  try {
+    while (read < sizeBytes && budget.remaining > 0 && Date.now() < budget.deadline) {
+      const r = await handle.read(buf, 0, buf.length, read)
+      if (!r || r.bytesRead <= 0) break
+      read += r.bytesRead
+      budget.remaining -= r.bytesRead
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+  } finally {
+    await handle.close().catch(() => {})
+  }
+  return read
+}
+
+function startWarmup(ctx) {
+  const D = { minBytes: 8 * 1048576, maxSessions: 10, maxBytes: 400 * 1048576, maxWarmMs: 180000, delayMs: 15000 }
+  const state = { status: 'scheduled', warmedMB: 0, sessions: 0, lastRunAt: null }
+  async function runNow() {
+    state.status = 'running'
+    state.warmedMB = 0
+    state.sessions = 0
+    try {
+      const all = await scanSessions(sessionsRoot())
+      const now = Date.now()
+      const candidates = all
+        .filter((s) => !s.empty && s.sizeBytes >= D.minBytes && s.logPath !== null && now - s.mtimeMs > 10 * 60 * 1000)
+        .sort((a, b) => b.mtimeMs - a.mtimeMs)
+        .slice(0, D.maxSessions)
+      const budget = { remaining: D.maxBytes, deadline: now + D.maxWarmMs }
+      let total = 0
+      let done = 0
+      for (const s of candidates) {
+        if (budget.remaining <= 0 || Date.now() > budget.deadline) break
+        const read = await warmFile(s.logPath, s.sizeBytes, budget)
+        if (read > 0) { total += read; done += 1 }
+      }
+      state.warmedMB = +(total / 1048576).toFixed(1)
+      state.sessions = done
+      state.status = 'done'
+      state.lastRunAt = Date.now()
+      return { ok: true, warmedMB: state.warmedMB, sessions: done }
+    } catch (error) {
+      state.status = 'error'
+      return { ok: false, message: String(error) }
+    }
+  }
+  const timer = setTimeout(() => { void runNow() }, D.delayMs)
+  if (typeof timer.unref === 'function') timer.unref()
+  ctx?.effect?.(() => () => { clearTimeout(timer) })
+  return { state, runNow }
+}
+
+// ---------------------------------------------------------------------------
 // 插件入口
 // ---------------------------------------------------------------------------
 
 export function apply(ctx) {
+  // ---- 加载优化（fastTurnOutline 折叠加速 + 分片 materialize）----
+  const loadOptimizer = installLoadOptimizations(ctx)
+  ctx?.effect?.(() => () => loadOptimizer.dispose())
+  // ---- 大会话预热（只读）----
+  const warmup = startWarmup(ctx)
   // ---- 模型工具：体检 ----
   ctx.tools.register(textTool(
     'load_optimizer_audit',
@@ -321,6 +392,17 @@ export function apply(ctx) {
       } catch (e) {
         return { ok: false, message: String(e) }
       }
+    },
+    'load-optimizer/status': async () => {
+      return {
+        ok: true,
+        load: typeof loadOptimizer.getStatus === 'function' ? loadOptimizer.getStatus() : {},
+        warmup: warmup.state,
+        sessionsRoot: sessionsRoot(),
+      }
+    },
+    'load-optimizer/warmup': async () => {
+      return await warmup.runNow()
     },
   }
 

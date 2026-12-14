@@ -34,3 +34,27 @@ DSH 打开/切换长会话慢的主要成本在“一次载入多少历史事件
 在独立 DSH 环境（独立 `DSH_HOME` + 独立端口）安装后，打开设置页确认参数与体检正常；
 打开会话时在控制台看到 `__dloStats` 计数增长、首帧 `session/follow` 的 `maxMessages`
 为配置值，即窗口改写生效。
+
+## v0.3.0 合并与来源归属
+
+合并进本插件的能力与代码来源（均为 MIT，保留署名）：
+
+| 能力 | 来源 | 说明 |
+|---|---|---|
+| fastTurnOutline 折叠加速（`lib/fast-turn-outline.js`） | dsh-large-proj-perf | 0.3 走 `sessionData.states.buildCell`，带等价性探针 |
+| 分片 materialize（`lib/chunked-materialize.js` + `lib/patch-target.js`） | dsh-large-proj-perf | 0.1.3 形态签名校验，不符跳过 |
+| 大会话预热（宿主 `startWarmup`） | 参考 dsh-perf-boost（已修正 DSH_HOME 与目录 mtime） | 只读、分段、可中断 |
+| 长对话省渲染 / 窗口隐藏不排帧 / 空闲降帧 / 媒体懒加载 / 视口外暂停静音视频（客户端） | dsh-perf-boost | 按修复版重写 |
+
+### 对 dsh-perf-boost issue 的修法
+- #2 `--dpb-cis` 每 2.5s 重算导致历史加载后持续上移 → 取消周期重算，改用 `contain-intrinsic-size:auto <H>`（浏览器按元素记忆），只在挂载/切会话测一次。
+- #3 `pre` 规则漏子选择器导致工具卡空白 → 不对 `pre` 应用 content-visibility（显式 `visible`），去掉嵌套 containment。
+- #4 切会话停在最新上方 → 末尾 6 条保持可见、不设 `overflow-anchor:none`、启用后补一次 `scrollTop=scrollHeight`。
+- #5 开关圆点被宿主 `corner-shape:superellipse` 削方 → 轨道/圆点加 `corner-shape:round`，颜色用 `--dsw-alias-*` 主题变量。
+
+### 配置键（客户端 localStorage `dsh-load-optimizer:cfg`）
+`maxMessages`(60) / `minMessages`(50) / `minTurns`(2) / `lazyLoad`(on) / `lazyList`(on) / `hiddenPause`(on) / `idleThrottle`(on) / `mediaLazy`(on) / `mediaPause`(on)。
+
+### 实测（独立复刻环境：全部当前插件 + 全部会话副本）
+- 启动后 `GET /dsh-load-optimizer/rpc {method:"load-optimizer/status"}` → `load.fastTurnOutline=active`、`load.chunkedMaterialize=active`。
+- 12MB/11MB 大会话 `POST /api/session/page`：冷读约 0.9s、热读约 56–60ms，均成功、无报错。

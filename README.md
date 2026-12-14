@@ -37,3 +37,19 @@ DSH 会话加载优化插件。合并自两个参考插件中「在 0.2.2-rc.5 �
 ## 安装（本地目录）
 
 把本目录作为本地 bundle 安装到 profile 的 `dsh.profile.bundles`，重启 dsh web 生效。详见 `docs/DETAIL.md`。
+
+## v0.3.0 合并内容（适配 DSH 0.3.0-rc.1）
+
+在原有「会话体检/归档/清理 + 窗口/懒加载」之上，合并当前版本可用的加载与渲染优化：
+
+- **加载优化**（参考 dsh-large-proj-perf 思路，替代 dsh-lubric 的破坏性接管）：
+  - `fastTurnOutline` 折叠加速：把 turnOutline 冷读的 O(n²) 数组复制折叠改为 O(n)，带“等价性探针”，上游语义不符自动跳过。
+  - 分片 materialize：fork/seed 首次落盘按事件分块为多帧 zstd，避免超大单串 / RangeError。
+  - 大会话预热：启动 15s 后把最近的大会话文件分段读入系统文件缓存（**跟随 DSH_HOME**、只读、可中断）。
+- **渲染优化**（合并 dsh-perf-boost 的有效项，并修复其 issue）：
+  - 长对话省渲染（修复 #2 占位高周期重算漂移、#3 `pre` 导致工具卡空白、#4 切会话停在最新上方）：只作用于消息列表顶层项、末尾 6 条保持可见、**不对 `pre` 应用 content-visibility**、**保留原生滚动锚定**、只在挂载/切会话时启用一次（不周期重算）。
+  - 窗口隐藏不排帧、空闲降帧、媒体懒加载、视口外暂停静音视频。
+  - 设置页开关圆点 `corner-shape: round`、配色跟随宿主主题变量（修复 #5）。
+- **已剔除**：dsh-lubric 的 `sessionPersistence`/`sessionData` 接管——在 0.3.0-rc.1 + 默认 JSONL 后端下其 `stat/header` 形状错位，会导致大会话历史加载失败（实测 `reading 'id'`）。
+
+加载补丁均带源码签名校验与失败回退；不修改 dsh 源码、不改磁盘格式。代码来源（MIT）：`dsh-large-proj-perf`、`dsh-perf-boost`，归属见 `docs/DETAIL.md`。
