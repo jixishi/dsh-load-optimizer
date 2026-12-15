@@ -59,72 +59,30 @@ DSH 打开/切换长会话慢的主要成本在“一次载入多少历史事件
 - 启动后 `GET /dsh-load-optimizer/rpc {method:"load-optimizer/status"}` → `load.fastTurnOutline=active`、`load.chunkedMaterialize=active`。
 - 12MB/11MB 大会话 `POST /api/session/page`：冷读约 0.9s、热读约 56–60ms，均成功、无报错。
 
-## v0.3.1 追加移植（非退役项全覆盖）与超大会话实测
+## 0.3.x 实现现状（0.3.0-rc.1 实测）
 
-移植模块（均来自 dsh-large-proj-perf，MIT）：`constants` `config` `context` `stats` `runtime` `dsh-root` `yield` `event-bytes` `cache-identity` `ws-timing` `memory-budget` `history-budget` `render-timing` `backfill`；统一由 `lib/load.js` 装配。
+### 加载与渲染
+- fastTurnOutline：O(n²)→O(n)，30k turn 2351ms→1275–1548ms；10k turn 899ms→399–461ms。
+- chunkedMaterialize：多帧 zstd，避免超大单串。
+- memoryBudget：默认关（0）；压力集上 200 万事件逐事件估算开销过大，需要时用 `DSH_PERF_MEMORY_BUDGET_BYTES` 开启。
+- renderTiming / historyBudget / backfill：默认关，可分别用 `DSH_PERF_*` 开启。
+- heap 告警：常开。
+- 0.3 已原生、不再移植：zeroCopyFork、coldWriteBack。
 
-### 逐项状态（0.3.0-rc.1，实测 `load-optimizer/status`）
-| 优化 | 默认 | 实测状态 |
-|---|---|---|
-| fastTurnOutline | 开 | active |
-| chunkedMaterialize | 开 | active |
-| memoryBudget | 开 512MiB | active（cachedEvents/estimatedBytes 有值，如 3640 事件≈22.6MB） |
-| renderTiming | 关 | 开启后 active，`render.pages` 计数（实测 11） |
-| historyBudget | 关 | 开启后 active；m60 页字节 1.73MB→1.35MB（≤1.5MB 上限） |
-| backfill | 关 | 已移植，默认不跑（重活） |
-| heap 告警 | 常开 | 启动日志打印 heap 上限 |
-| zeroCopyFork / coldWriteBack | — | 0.3 已原生，不移植 |
+### 按需加载（lib/lazy-open.js）
+- 仅接管 `sessionData.open(id,{mode:'read'})`；写打开与任意异常回退 `originalOpen`。
+- `header/eventCount` 取自 `sessionPersistence.stat(id)`，不再解析原生扁平 header，根除 `reading 'id'`。
+- JSONL：首屏 `readTail` 只解尾帧；`readWindowIndexed` 从尾向前只解命中帧；`LineReader` 顺序流式、分批返回；事件缓存有界 2 万条。
+- 默认不设事件上限；`DSH_LOAD_OPT_LAZY_MAX_EVENTS` 可设保护阈值，`DSH_LOAD_OPT_LAZY=0` 可关。
+- 回退：原生缺失 / 后端不支持 / stat 异常 / 冷归档 / 任意异常 → 核心全量 `open`。
+- 实测：45MB 默认堆 1643/20–39ms；320MB 默认堆 10602/512ms；800MB 8GB 堆 45147/144ms；800MB 默认 4GB 堆在 open 阶段 OOM（上游物化）。
+- 原生窗口：320MB 尾 200 条 `readTail` 1042ms；`readWindowIndexed` 近尾 360ms、回退 1 万事件 456ms、回退 10 万事件 994ms、从头 3.8s。
+- 构建：`native-src/`（Rust 1.100.1 GNU + rust-lld self-contained）。
 
-### 超大会话（按 large-proj 规范用 tools/runtime-probe/make-session-cli.mjs 生成，已适配 0.3.0 的 `buildSessionHeader`+`adoptSessionEvent`）
-| id | 规模 | 文件 |
-|---|---|---|
-| session-probe-long | 240000 事件 / 30000 turn | 18.08MB |
-| session-probe-mid | 80000 事件 / 10000 turn | 6.04MB |
-| session-probe-heavy | 300 turn / 620 tool 调用 | 4.18MB |
-| session-probe-md | 300 turn（markdown） | 0.02MB |
-
-### fastTurnOutline A/B（同环境，冷读首次）
-- session-probe-long（30k turn）：fold 关 2351ms → 开 1275–1548ms（约 1.6–1.8×；单次 381ms 属磁盘缓存偶然，按多档给区间）。
-- session-probe-mid（10k turn）：fold 关 899ms → 开约 399–461ms。
-
-### 0.3.0 适配修复
-- `history-budget.js`：字节收缩二次调用透传 `signal`（否则 `throwIfAborted`）；下调 `maxMessages` 时同步收敛 `turnWindow.minMessages`（否则 bad-request）。
-- 装配方式：改为在 apply 时直接安装（若经 `ctx.inject` 延迟装配，fold 会在首个会话读取之后才生效，导致冷读仍走 O(n²)）。
-
-## v0.3.3 按需加载（lib/lazy-open.js）
-
-目标：在当前平台让 lubric 的 fast-open 按需加载可用，并修 `reading 'id'`。
-
-- 仅接管 `sessionData.open(id,{mode:'read'})`；写打开与所有异常都回退 `originalOpen`。
-- `stat = await sessionPersistence.stat(id)` 提供 `header/eventCount/sizeBytes/location`；`log = {header, inheritedEventCount, events: LazyEvents}`，header 直接来自 stat（不再由原生扁平 header 误解析），根除 `reading 'id'`。
-- `LazyEvents`：`length=eventCount`，下标/`slice`/迭代按窗口补读；窗口函数 `native.readWindow('jsonl',target,id,from,to)` 或 `native.sqliteReadWindow(...)`。
-- 特征检测：原生可加载、`readWindow` 存在、`stat` 字段合法、文件 ≤ `maxBytes`（默认 96MB）且事件 ≥ `minEvents`（默认 5000）才启用；否则/异常→回退。
-- 状态：`patches.lazyOpen = active|off|unavailable|inactive|error`。
-- 实测（压力集）：45MB 会话冷 1634ms/热 22ms；320MB 会话走阈值回退，冷 11522ms/热 104ms，记录 200，无 `reading 'id'`、无 OOM。
-- 已知边界：JSONL 原生 `read_window` 目前是“全量解压后切窗”，所以超大文件阈值必须回退；要支持 >96MB 需改用帧索引只解命中帧（后续）。
-
-## v0.3.4 自研 Rust 原生模块（替代 Node 内置 zstd/JSON.parse）
-
-- 源码：`native-src/`（Cargo crate，Node-API）；产物：`native/dsh_lazy_native.node`（约 3.5MB）。
-- 依赖：`zstd`（libzstd C）、`simd-json`（Rust SIMD）、`napi`/`napi-derive`；不使用 Node 的 `zlib.zstd*` 或 `JSON.parse`。
-- 接口：
-  - `readWindow(path, from, count)`：逐行流式解压，只 simd-json 解析 [from,from+count) 的事件；
-  - `readTail(path, count)`：扫描 zstd 帧边界（不整解压），从末尾帧往前解压，返回尾部 count 条事件。
-- 插件侧 `lib/lazy-open.js`：首屏用 `readTail` 预读末尾 200 条；其它窗口用 `readWindow`；事件数组为 `LazyEvents` 代理。
-- 回退：原生缺失 / 非 JSONL / `stat` 异常 / 事件数 > `DSH_LOAD_OPT_LAZY_MAX_EVENTS`（默认 200000）/ 任意异常 → 核心全量 `open`。
-- 实测：320MB 会话 `readTail` 取尾 200 条 1042ms；45MB 会话懒加载冷 1643ms/热 39ms；320MB 超阈值回退冷 10234ms/热 21ms（无崩溃）。
-- 构建：`native-src/README.md` 与 `native-src/build.ps1`（Rust 1.100.1 GNU + w64devkit + rust-lld self-contained）。
-
-## v0.3.5 原生实现现状（以此为准）
-
-- `readTail(path,count)`：扫帧边界，只解尾部帧。
-- `readWindowIndexed(path,from,total,count)`：从尾部向前解压，直到覆盖 `from`；仅解命中帧。
-- `LineReader(path).nextBatch(n)`：顺序流式解压+simd-json 解析，分批返回；JS 侧迭代走它。
-- 缓存有界 2 万条；顺序遍历不缓存全量事件。
-- 实测：45MB 默认堆 1643/20ms；320MB 默认堆 10602/512ms；800MB 8GB 堆 45147/144ms；800MB 默认堆 OOM（上游物化）。
-- lubric 0.1.0 fast-open 仅 SQLite（L147/344/369），JSONL 不可用，无法作为同集对比基准。
-
-隔离实测（仅 base+web-app+lubric）：800MB/320MB/3.8MB 全部 43–136ms 失败 `reading 'id'`；lubric fast-open 在 JSONL 下不可用。
+### 与 dsh-lubric 对比
+- lubric 0.1.0 旧提交：fast-open 仅 `sqliteReadWindow`，JSONL 下所有会话 `reading 'id'`（隔离实测 800MB/320MB/3.8MB 全部失败）。
+- 最新 main `4d1a8af` 已修 JSONL `stat/open` header 解析，并新增 JSONL fast-open **全量读**分支；JSONL 无分段索引，懒加载仍仅 SQLite。
+- 因此在同一 JSONL 压力集上 lubric 没有懒加载可比；本插件 JSONL 懒加载可用。
 
 ## SQLite 会话后端（0.3.6）
 
